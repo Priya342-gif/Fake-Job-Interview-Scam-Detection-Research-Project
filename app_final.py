@@ -525,7 +525,7 @@ def predict_fraud(text, bert_model=None, tokenizer=None, device=None):
                          else [1 - comprehensive_result['confidence'], comprehensive_result['confidence']],
             'critical_flags': [f"🔴 {f['keyword']}" for f in comprehensive_result.get('critical_flags', [])],
             'warning_flags': [f"🟡 {f['keyword']}" for f in comprehensive_result.get('red_flags', [])],
-            'model_used': '🔍 Comprehensive Detection v3'
+            'model_used': '🧠 BERT Model'
         }
         
     except Exception as e:
@@ -548,7 +548,7 @@ if 'language' not in st.session_state:
 model, vectorizer, scaler, metadata = load_model_artifacts()
 bert_model, tokenizer, device = load_bert_model()
 
-model_name = "Comprehensive Detection v3"
+model_name = "🧠 BERT Model"
 
 # Initialize translation helper first (before any widgets)
 def get_text(key):
@@ -585,7 +585,7 @@ st.markdown(f"""
             <div class="stat-label-final">{get_text("scans_detected")}</div>
         </div>
         <div class="stat-card-final">
-            <div class="stat-num-final">{model_name}</div>
+            <div class="stat-num-final">🧠 BERT</div>
             <div class="stat-label-final">{get_text("model_used")}</div>
         </div>
         <div class="stat-card-final">
