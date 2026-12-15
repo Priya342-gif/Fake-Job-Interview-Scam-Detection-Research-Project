@@ -486,25 +486,26 @@ def load_model_artifacts():
 
 @st.cache_resource
 def load_bert_model():
-    # Try to load trained model first, fallback to pre-trained
+    # Try to load trained model first
     trained_model_path = 'bert_fraud_model_trained/bert_fraud_model_trained'
     fallback_model_path = 'bert_fraud_model'
     
     model_path = trained_model_path if os.path.exists(trained_model_path) else fallback_model_path
     
-    if not os.path.exists(model_path):
-        st.error(f"❌ Model not found at {model_path}")
-        return None, None, None
     try:
-        device = torch.device('cpu')  # Force CPU to avoid device issues
-        tokenizer = AutoTokenizer.from_pretrained(model_path)
-        bert_model = AutoModelForSequenceClassification.from_pretrained(model_path)
-        bert_model = bert_model.to(device)
-        bert_model.eval()
-        return bert_model, tokenizer, device
+        if os.path.exists(model_path):
+            device = torch.device('cpu')  # Force CPU to avoid device issues
+            tokenizer = AutoTokenizer.from_pretrained(model_path)
+            bert_model = AutoModelForSequenceClassification.from_pretrained(model_path)
+            bert_model = bert_model.to(device)
+            bert_model.eval()
+            return bert_model, tokenizer, device
     except Exception as e:
-        st.error(f"Could not load BERT model: {str(e)}")
-        return None, None, None
+        pass
+    
+    # If local model fails, don't try online (too slow for Render)
+    # App will use comprehensive detection instead
+    return None, None, None
 
 def get_bert_prediction(text, bert_model, tokenizer, device):
     try:

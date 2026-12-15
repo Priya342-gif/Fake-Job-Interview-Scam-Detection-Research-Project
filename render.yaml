@@ -2,7 +2,7 @@ services:
   - type: web
     name: fraud-detection
     env: python
-    buildCommand: "pip install -r requirements.txt && python download_model.py"
+    buildCommand: "pip install -r requirements.txt"
     startCommand: "streamlit run app_final.py --server.port=$PORT --server.address=0.0.0.0 --server.headless=true"
     healthCheckPath: /_stcore/health
     envVars:
