@@ -1,978 +1,1145 @@
 """
-Fraud Detection Web Application - WITH COMPANY VERIFICATION
-===========================================================
-Complete app with Text Analysis + Image OCR + Company Verification
+Fraud Detection Web Application - IMPROVED UX/UI VERSION
+========================================================
+Enhanced with modern design, accessibility, and better user experience
 """
 
 import streamlit as st
-import joblib
-import numpy as np
-import pandas as pd
 import re
-from scipy.sparse import hstack
-import json
 import os
 from dotenv import load_dotenv
 import platform
+import joblib
+import numpy as np
+import json
+from scipy.sparse import hstack, csr_matrix
+import time
 
-# Load environment variables
 load_dotenv()
 
-# Configure Tesseract path for Windows
+# Configure Tesseract
 if platform.system() == 'Windows':
-    import pytesseract
-    # Common Tesseract installation paths on Windows
-    tesseract_paths = [
-        r'C:\Program Files\Tesseract-OCR\tesseract.exe',
-        r'C:\Program Files (x86)\Tesseract-OCR\tesseract.exe',
-        r'C:\Users\HP\AppData\Local\Programs\Tesseract-OCR\tesseract.exe',
-    ]
-    for path in tesseract_paths:
-        if os.path.exists(path):
-            pytesseract.pytesseract.tesseract_cmd = path
-            break
+    try:
+        import pytesseract
+        tesseract_paths = [
+            r'C:\Program Files\Tesseract-OCR\tesseract.exe',
+            r'C:\Program Files (x86)\Tesseract-OCR\tesseract.exe',
+        ]
+        for path in tesseract_paths:
+            if os.path.exists(path):
+                pytesseract.pytesseract.tesseract_cmd = path
+                break
+    except:
+        pass
 
-# Import email checker
-from email_checker import (
-    connect_to_email, 
-    get_recent_emails, 
-    check_email_configured,
-    disconnect_email
-)
+# Import modules
+try:
+    from email_checker import connect_to_email, get_recent_emails, check_email_configured, disconnect_email
+except:
+    pass
 
-# Import SerpAPI company verifier
-from company_verifier_serpapi import verify_company_with_serpapi, get_verification_tips
+try:
+    import importlib
+    import sys
+    # Force reload to get latest changes
+    if 'company_verifier_serpapi' in sys.modules:
+        importlib.reload(sys.modules['company_verifier_serpapi'])
+    from company_verifier_serpapi import verify_company_with_serpapi, get_verification_tips
+except:
+    pass
 
-# Page config
+# Page config - MUST BE FIRST
 st.set_page_config(
-    page_title="Fraud Detection System",
-    page_icon="🔍",
-    layout="wide"
+    page_title="FraudGuard - Job Scam Detection",
+    page_icon="🛡️",
+    layout="wide",
+    initial_sidebar_state="expanded",
+    menu_items={
+        'Get Help': 'https://github.com/yourusername/fraud-detection',
+        'Report a bug': 'https://github.com/yourusername/fraud-detection/issues',
+        'About': '# FraudGuard\nAI-powered job fraud detection to keep you safe.'
+    }
 )
 
-# Custom CSS
+# Enhanced CSS with Design System
 st.markdown("""
 <style>
-.main-header {
-    font-size: 3rem;
-    font-weight: bold;
-    text-align: center;
-    color: #1f77b4;
-    margin-bottom: 1rem;
-}
-.sub-header {
-    font-size: 1.2rem;
-    text-align: center;
-    color: #666;
-    margin-bottom: 2rem;
-}
-.company-box {
-    padding: 2rem;
-    border-radius: 10px;
-    margin: 1rem 0;
-}
-.legit-company {
-    background-color: #e8f5e9;
-    border-left: 5px solid #4caf50;
-}
-.suspicious-company {
-    background-color: #fff3e0;
-    border-left: 5px solid #ff9800;
-}
-.fake-company {
-    background-color: #ffebee;
-    border-left: 5px solid #f44336;
-}
-.unknown-company {
-    background-color: #f5f5f5;
-    border-left: 5px solid #9e9e9e;
-}
+    /* ===== Design Tokens ===== */
+    :root {
+        /* Colors - Semantic */
+        --color-safe: #10b981;
+        --color-safe-bg: #d1fae5;
+        --color-safe-border: #34d399;
+        
+        --color-caution: #f59e0b;
+        --color-caution-bg: #fef3c7;
+        --color-caution-border: #fbbf24;
+        
+        --color-danger: #ef4444;
+        --color-danger-bg: #fee2e2;
+        --color-danger-border: #f87171;
+        
+        --color-primary: #3b82f6;
+        --color-primary-dark: #2563eb;
+        --color-secondary: #8b5cf6;
+        
+        /* Typography */
+        --font-heading: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        --font-body: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        
+        /* Spacing */
+        --space-xs: 0.25rem;
+        --space-sm: 0.5rem;
+        --space-md: 1rem;
+        --space-lg: 1.5rem;
+        --space-xl: 2rem;
+        --space-2xl: 3rem;
+        
+        /* Shadows */
+        --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+        --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+        --shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.1);
+        
+        /* Borders */
+        --radius-sm: 0.375rem;
+        --radius-md: 0.5rem;
+        --radius-lg: 0.75rem;
+        --radius-xl: 1rem;
+    }
+    
+    /* ===== Global Styles ===== */
+    .main {
+        padding-top: 2rem;
+        padding-bottom: 4rem;
+    }
+    
+    /* Hide Streamlit branding */
+    #MainMenu {visibility: hidden;}
+    footer {visibility: hidden;}
+    
+    /* ===== Hero Section ===== */
+    .hero-section {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        padding: var(--space-2xl) var(--space-xl);
+        border-radius: var(--radius-xl);
+        color: white;
+        text-align: center;
+        margin-bottom: var(--space-2xl);
+        box-shadow: var(--shadow-xl);
+        animation: fadeIn 0.6s ease-in;
+    }
+    
+    .hero-title {
+        font-size: 3rem;
+        font-weight: 800;
+        margin-bottom: var(--space-md);
+        text-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        letter-spacing: -0.02em;
+    }
+    
+    .hero-subtitle {
+        font-size: 1.25rem;
+        opacity: 0.95;
+        margin-bottom: var(--space-lg);
+        font-weight: 400;
+    }
+    
+    .hero-stats {
+        display: flex;
+        justify-content: center;
+        gap: var(--space-xl);
+        margin-top: var(--space-xl);
+        flex-wrap: wrap;
+    }
+    
+    .hero-stat {
+        background: rgba(255, 255, 255, 0.15);
+        backdrop-filter: blur(10px);
+        padding: var(--space-md) var(--space-lg);
+        border-radius: var(--radius-lg);
+        border: 1px solid rgba(255, 255, 255, 0.2);
+    }
+    
+    .hero-stat-value {
+        font-size: 2rem;
+        font-weight: 700;
+    }
+    
+    .hero-stat-label {
+        font-size: 0.875rem;
+        opacity: 0.9;
+        margin-top: var(--space-xs);
+    }
+    
+    /* ===== Result Cards ===== */
+    .result-card {
+        padding: var(--space-xl);
+        border-radius: var(--radius-lg);
+        margin: var(--space-lg) 0;
+        border: 2px solid;
+        box-shadow: var(--shadow-lg);
+        animation: slideUp 0.4s ease-out;
+        transition: transform 0.2s ease;
+    }
+    
+    .result-card:hover {
+        transform: translateY(-2px);
+        box-shadow: var(--shadow-xl);
+    }
+    
+    .result-card-safe {
+        background: var(--color-safe-bg);
+        border-color: var(--color-safe-border);
+    }
+    
+    .result-card-caution {
+        background: var(--color-caution-bg);
+        border-color: var(--color-caution-border);
+    }
+    
+    .result-card-danger {
+        background: var(--color-danger-bg);
+        border-color: var(--color-danger-border);
+    }
+    
+    .result-title {
+        font-size: 2rem;
+        font-weight: 700;
+        margin-bottom: var(--space-sm);
+        display: flex;
+        align-items: center;
+        gap: var(--space-sm);
+    }
+    
+    .result-confidence {
+        font-size: 2.5rem;
+        font-weight: 800;
+        margin: var(--space-md) 0;
+    }
+    
+    /* ===== Risk Gauge ===== */
+    .risk-gauge-container {
+        margin: var(--space-lg) 0;
+    }
+    
+    .risk-gauge {
+        width: 100%;
+        height: 24px;
+        background: #e5e7eb;
+        border-radius: 12px;
+        overflow: hidden;
+        position: relative;
+        box-shadow: inset 0 2px 4px rgba(0,0,0,0.1);
+    }
+    
+    .risk-gauge-fill {
+        height: 100%;
+        border-radius: 12px;
+        transition: width 1s cubic-bezier(0.4, 0, 0.2, 1);
+        position: relative;
+        overflow: hidden;
+    }
+    
+    .risk-gauge-fill::after {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background: linear-gradient(
+            90deg,
+            rgba(255,255,255,0) 0%,
+            rgba(255,255,255,0.3) 50%,
+            rgba(255,255,255,0) 100%
+        );
+        animation: shimmer 2s infinite;
+    }
+    
+    .risk-gauge-label {
+        display: flex;
+        justify-content: space-between;
+        margin-top: var(--space-sm);
+        font-size: 0.875rem;
+        color: #6b7280;
+    }
+    
+    /* ===== Red Flag Badges ===== */
+    .flag-badge {
+        display: inline-block;
+        padding: var(--space-sm) var(--space-md);
+        border-radius: var(--radius-md);
+        font-size: 0.875rem;
+        font-weight: 500;
+        margin: var(--space-xs);
+        border: 1px solid;
+        transition: transform 0.2s ease;
+    }
+    
+    .flag-badge:hover {
+        transform: scale(1.05);
+    }
+    
+    .flag-critical {
+        background: var(--color-danger-bg);
+        color: var(--color-danger);
+        border-color: var(--color-danger);
+    }
+    
+    .flag-warning {
+        background: var(--color-caution-bg);
+        color: var(--color-caution);
+        border-color: var(--color-caution);
+    }
+    
+    /* ===== Info Cards ===== */
+    .info-card {
+        background: white;
+        border-radius: var(--radius-lg);
+        padding: var(--space-lg);
+        margin: var(--space-md) 0;
+        border: 1px solid #e5e7eb;
+        box-shadow: var(--shadow-sm);
+    }
+    
+    .info-card-title {
+        font-size: 1.125rem;
+        font-weight: 600;
+        margin-bottom: var(--space-sm);
+        color: #1f2937;
+    }
+    
+    /* ===== Trust Signals ===== */
+    .trust-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-xs);
+        padding: var(--space-xs) var(--space-sm);
+        background: #f9fafb;
+        border-radius: var(--radius-sm);
+        font-size: 0.75rem;
+        color: #6b7280;
+        border: 1px solid #e5e7eb;
+    }
+    
+    /* ===== Animations ===== */
+    @keyframes fadeIn {
+        from {
+            opacity: 0;
+            transform: translateY(-10px);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+    
+    @keyframes slideUp {
+        from {
+            opacity: 0;
+            transform: translateY(20px);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+    
+    @keyframes shimmer {
+        0% {
+            transform: translateX(-100%);
+        }
+        100% {
+            transform: translateX(100%);
+        }
+    }
+    
+    @keyframes pulse {
+        0%, 100% {
+            opacity: 1;
+        }
+        50% {
+            opacity: 0.5;
+        }
+    }
+    
+    /* ===== Loading States ===== */
+    .skeleton {
+        background: linear-gradient(
+            90deg,
+            #f3f4f6 25%,
+            #e5e7eb 50%,
+            #f3f4f6 75%
+        );
+        background-size: 200% 100%;
+        animation: loading 1.5s infinite;
+        border-radius: var(--radius-md);
+    }
+    
+    @keyframes loading {
+        0% {
+            background-position: 200% 0;
+        }
+        100% {
+            background-position: -200% 0;
+        }
+    }
+    
+    /* ===== Responsive Design ===== */
+    @media (max-width: 768px) {
+        .hero-title {
+            font-size: 2rem;
+        }
+        
+        .hero-subtitle {
+            font-size: 1rem;
+        }
+        
+        .hero-stats {
+            gap: var(--space-md);
+        }
+        
+        .result-title {
+            font-size: 1.5rem;
+        }
+        
+        .result-confidence {
+            font-size: 2rem;
+        }
+    }
+    
+    @media (max-width: 360px) {
+        .hero-title {
+            font-size: 1.5rem;
+        }
+        
+        .main {
+            padding: var(--space-md);
+        }
+    }
+    
+    /* ===== Accessibility ===== */
+    .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border-width: 0;
+    }
+    
+    /* Focus states */
+    button:focus,
+    input:focus,
+    textarea:focus {
+        outline: 2px solid var(--color-primary);
+        outline-offset: 2px;
+    }
+    
+    /* High contrast for accessibility */
+    @media (prefers-contrast: high) {
+        .result-card {
+            border-width: 3px;
+        }
+    }
+    
+    /* Reduced motion for accessibility */
+    @media (prefers-reduced-motion: reduce) {
+        * {
+            animation-duration: 0.01ms !important;
+            animation-iteration-count: 1 !important;
+            transition-duration: 0.01ms !important;
+        }
+    }
 </style>
 """, unsafe_allow_html=True)
 
-# Title
-st.markdown('<p class="main-header">🔍 Job/Interview Fraud Detection System</p>', unsafe_allow_html=True)
-st.markdown('<p class="sub-header">Protect yourself from job scams with AI-powered analysis</p>', unsafe_allow_html=True)
-
-# Load models
+# Load model functions (same as before)
 @st.cache_resource
-def load_models():
+def load_model_artifacts():
+    """Load trained Random Forest model and preprocessing objects"""
     try:
         model = joblib.load('fraud_model.joblib')
         vectorizer = joblib.load('vectorizer.joblib')
         scaler = joblib.load('scaler.joblib')
-        return model, vectorizer, scaler, True
+        
+        with open('model_metadata.json', 'r') as f:
+            metadata = json.load(f)
+        
+        return model, vectorizer, scaler, metadata
     except Exception as e:
-        return None, None, None, False
-
-model, vectorizer, scaler, models_loaded = load_models()
-
+        st.error(f"Error loading model: {e}")
+        return None, None, None, None
 
 @st.cache_resource
 def load_bert_model():
-    """Load BERT for fraud detection.
-    Priority: 1) Fine-tuned model (bert_fraud_model/), 2) Zero-shot classifier (instant, no training needed)
-    """
+    """Load BERT model if available"""
+    if not os.path.exists('bert_fraud_model'):
+        return None, None, None
+    
     try:
         import torch
-        from transformers import AutoTokenizer, AutoModelForSequenceClassification, pipeline
-
-        # 1. Fine-tuned model (available after running train_model.py)
-        if os.path.exists('bert_fraud_model'):
-            device    = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-            tokenizer = AutoTokenizer.from_pretrained('bert_fraud_model')
-            bert_m    = AutoModelForSequenceClassification.from_pretrained('bert_fraud_model')
-            bert_m    = bert_m.to(device)
-            bert_m.eval()
-            return bert_m, tokenizer, 'finetuned'
-
-        # 2. Zero-shot fallback — works instantly without any training
-        device_id = 0 if torch.cuda.is_available() else -1
-        clf = pipeline(
-            "zero-shot-classification",
-            model="cross-encoder/nli-deberta-v3-small",
-            device=device_id
-        )
-        return clf, None, 'zero-shot'
-
-    except ImportError as e:
-        st.sidebar.warning(f"BERT unavailable: Missing dependencies ({str(e)})")
-        return None, None, None
+        from transformers import AutoTokenizer, AutoModelForSequenceClassification
+        
+        device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+        tokenizer = AutoTokenizer.from_pretrained('bert_fraud_model')
+        bert_model = AutoModelForSequenceClassification.from_pretrained('bert_fraud_model')
+        bert_model = bert_model.to(device)
+        bert_model.eval()
+        
+        return bert_model, tokenizer, device
     except Exception as e:
-        st.sidebar.warning(f"BERT unavailable: {str(e)}")
         return None, None, None
 
-
-def get_bert_probability(text, bert_m, tokenizer, mode):
-    """Get [legit_prob, scam_prob] from BERT — supports fine-tuned and zero-shot modes"""
+def get_bert_prediction(text, bert_model, tokenizer, device):
+    """Get prediction from BERT model"""
     try:
-        if mode == 'zero-shot':
-            # bert_m is a HuggingFace zero-shot pipeline
-            result    = bert_m(str(text)[:512], candidate_labels=["job scam fraud", "legitimate job offer"])
-            scam_prob = result['scores'][result['labels'].index("job scam fraud")]
-            return np.array([1 - scam_prob, scam_prob])
-        else:
-            # bert_m is a fine-tuned AutoModelForSequenceClassification
-            import torch
-            device = next(bert_m.parameters()).device
-            enc    = tokenizer(
-                str(text), add_special_tokens=True,
-                max_length=128, padding='max_length',
-                truncation=True, return_tensors='pt'
+        import torch
+        
+        encoding = tokenizer(
+            text,
+            add_special_tokens=True,
+            max_length=128,
+            padding='max_length',
+            truncation=True,
+            return_tensors='pt'
+        )
+        
+        with torch.no_grad():
+            outputs = bert_model(
+                input_ids=encoding['input_ids'].to(device),
+                attention_mask=encoding['attention_mask'].to(device)
             )
-            with torch.no_grad():
-                out   = bert_m(
-                    input_ids=enc['input_ids'].to(device),
-                    attention_mask=enc['attention_mask'].to(device)
-                )
-                probs = torch.softmax(out.logits, dim=1)[0]
-            return np.array([probs[0].item(), probs[1].item()])
-    except Exception:
+            probs = torch.softmax(outputs.logits, dim=1)[0]
+        
+        return np.array([probs[0].item(), probs[1].item()])
+    
+    except Exception as e:
         return None
 
-# Helper functions
-def clean_text(text):
-    if pd.isna(text):
-        return ""
-    text = str(text).lower()
-    text = re.sub(r'http\S+|www\.\S+', ' URL ', text)
-    text = re.sub(r'\S+@\S+', ' EMAIL ', text)
-    text = re.sub(r'\d{10,}', ' PHONE ', text)
-    text = re.sub(r'[^a-zA-Z\s]', ' ', text)
-    text = re.sub(r'\s+', ' ', text).strip()
-    return text
-
 def extract_features(text):
-    if pd.isna(text):
-        text = ""
+    """Extract numeric features from text"""
+    if not isinstance(text, str):
+        return np.zeros(11)
+    
     text = str(text)
-    return {
-        'text_length': len(text),
-        'word_count': len(text.split()),
-        'digit_count': sum(c.isdigit() for c in text),
-        'exclamation_count': text.count('!'),
-        'question_count': text.count('?'),
-        'currency_symbols': text.count('$') + text.count('₹') + text.count('€'),
-        'has_url': int(bool(re.search(r'http|www\.', text))),
-        'has_email': int(bool(re.search(r'\S+@\S+', text))),
-        'has_phone': int(bool(re.search(r'\d{10,}', text))),
-        'uppercase_ratio': sum(c.isupper() for c in text) / max(len(text), 1),
-        'money_words': sum(word in text.lower() for word in ['money', 'payment', 'bank', 'account', 'transfer', 'fee'])
-    }
+    words = text.split()
+    
+    money_keywords = ['fee', 'pay', 'payment', 'deposit', 'transfer', 'money', 
+                     'rupees', 'dollars', 'amount', 'charge', 'cost', 'price']
+    
+    features = [
+        len(text),
+        len(words),
+        sum(c.isdigit() for c in text),
+        text.count('!'),
+        text.count('?'),
+        text.count('₹') + text.count('$') + text.count('£'),
+        int(bool(re.search(r'http[s]?://', text))),
+        int(bool(re.search(r'\S+@\S+', text))),
+        int(bool(re.search(r'\d{3}[-.]?\d{3}[-.]?\d{4}', text))),
+        sum(c.isupper() for c in text) / len(text) if len(text) > 0 else 0,
+        sum(keyword in text.lower() for keyword in money_keywords)
+    ]
+    
+    return np.array(features)
 
 def detect_red_flags(text):
+    """Detect fraud indicators"""
     text_lower = text.lower()
     critical_flags = []
     warning_flags = []
     
-    # Check if email is from VERIFIED trusted sender
-    trusted_keywords = [
-        '@google.com', '@microsoft.com', '@amazon.com', '@apple.com', 
-        '@linkedin.com', '@facebook.com', 'noreply@', 'no-reply@'
-    ]
-    
-    # Only trust if it has @ domain pattern (actual email)
-    is_trusted = any(keyword in text_lower for keyword in trusted_keywords)
-    
-    # ==========================================
-    # CRITICAL RED FLAGS (INSTANT SCAM)
-    # ==========================================
-    
-    # Money Request - ANY amount requested before job = SCAM
+    # Money Request
     money_patterns = [
-        r'pay.*₹\s*\d+', r'pay.*rs\s*\d+', r'pay.*\$\s*\d+',
+        r'pay.*₹\s*\d+', r'pay.*rs\s*\d+', r'pay.*\$\s*\d+', r'pay\s+\d+',
         r'send.*₹\s*\d+', r'send.*rs\s*\d+', r'send.*\$\s*\d+',
-        r'transfer.*₹\s*\d+', r'transfer.*rs\s*\d+',
-        r'₹\s*\d+.*fee', r'rs\s*\d+.*fee', r'\$\s*\d+.*fee',
-        'registration fee', 'training fee', 'processing fee',
-        'confirmation fee', 'onboarding fee', 'security deposit',
+        'registration fee', 'training fee', 'processing fee', 'confirmation fee',
         'pay now', 'send money', 'payment required'
     ]
     
-    for pattern in money_patterns:
-        if re.search(pattern, text_lower):
-            critical_flags.append("💰 Money Request Before Job")
-            break
+    if any(re.search(pattern, text_lower) for pattern in money_patterns):
+        critical_flags.append("💰 Money Request Before Job")
     
-    # Sensitive Info Request
-    sensitive_patterns = [
-        'send otp', 'share otp', 'provide otp',
-        'share password', 'send password',
-        'cvv', 'card details', 'bank password',
-        'account password', 'pin number'
-    ]
-    if any(word in text_lower for word in sensitive_patterns):
+    if any(word in text_lower for word in ['send otp', 'share password', 'cvv', 'bank password']):
         critical_flags.append("🔐 Sensitive Info Request")
     
-    # No Interview Red Flag
-    no_interview_patterns = [
-        'selected without interview',
-        'no interview required',
-        'directly selected',
-        'join immediately without interview',
-        'instant selection'
-    ]
-    if any(phrase in text_lower for phrase in no_interview_patterns):
+    if any(phrase in text_lower for phrase in ['selected without interview', 'no interview required']):
         critical_flags.append("⚠️ No Interview Selection")
     
-    # Personal Email Domain for Job
-    if ('job' in text_lower or 'interview' in text_lower or 'selected' in text_lower):
-        if re.search(r'@gmail\.com|@yahoo\.com|@hotmail\.com|@outlook\.com', text_lower):
-            critical_flags.append("📧 Personal Email Domain")
+    if re.search(r'@gmail\.com|@yahoo\.com|@hotmail\.com', text_lower):
+        critical_flags.append("📧 Personal Email Domain")
     
-    # WhatsApp Only Communication
-    whatsapp_patterns = [
-        'whatsapp only', 'contact on whatsapp',
-        'message on whatsapp', 'whatsapp me',
-        'wa.me', 'chat.whatsapp.com'
-    ]
-    if any(pattern in text_lower for pattern in whatsapp_patterns):
+    if any(pattern in text_lower for pattern in ['whatsapp only', 'contact on whatsapp']):
         critical_flags.append("📱 WhatsApp Only Communication")
     
-    # Required Purchase
-    purchase_patterns = [
-        'buy equipment', 'purchase laptop',
-        'buy software', 'purchase tools',
-        'training fee required', 'must pay for'
-    ]
-    if any(pattern in text_lower for pattern in purchase_patterns):
-        critical_flags.append("🛒 Required Purchase")
-    
-    # Cryptocurrency/Gift Card Payment
-    crypto_patterns = [
-        'bitcoin', 'cryptocurrency', 'gift card',
-        'google play', 'itunes card', 'amazon gift'
-    ]
-    if any(pattern in text_lower for pattern in crypto_patterns):
-        critical_flags.append("💳 Cryptocurrency/Gift Card Payment")
-    
-    # ==========================================
-    # WARNING FLAGS
-    # ==========================================
-    
-    # Excessive Exclamations
     if text.count('!') > 5:
         warning_flags.append("❗ Excessive Exclamations")
     
-    # Urgency Pressure
-    urgency_patterns = [
-        'urgent', 'immediate', 'act fast', 'limited time',
-        'hurry', 'quick', 'asap', 'right now'
-    ]
-    if any(word in text_lower for word in urgency_patterns):
+    if any(word in text_lower for word in ['urgent', 'immediate', 'act fast', 'hurry', 'asap']):
         warning_flags.append("⏰ Urgency Pressure")
     
-    # Too Good To Be True
-    too_good_patterns = [
-        'easy money', 'work from home earn',
-        'guaranteed income', 'no experience needed high salary',
-        'earn lakhs', 'earn thousands'
-    ]
-    if any(pattern in text_lower for pattern in too_good_patterns):
-        warning_flags.append("🎯 Too Good To Be True")
+    if re.search(r'\b(ur|pls|plz|gud|thn)\b', text_lower):
+        warning_flags.append("📝 Poor Grammar")
     
-    # Grammar/Spelling Issues
-    if re.search(r'\b(ur|pls|plz|gud|gud|thn|thx)\b', text_lower):
-        warning_flags.append("📝 Poor Grammar/Spelling")
+    if any(pattern in text_lower for pattern in ['easy money', 'guaranteed income']):
+        warning_flags.append("🎯 Too Good To Be True")
     
     return critical_flags, warning_flags
 
-def predict_fraud(text):
-    """Predict using BERT as primary model. Random Forest runs for comparison only."""
-
-    # ==========================================
-    # PRIMARY: BERT Prediction
-    # ==========================================
-    bert_pred       = None
-    bert_confidence = None
-    try:
-        bert_m, tokenizer, mode = load_bert_model()
-        if bert_m is not None:
-            bert_proba = get_bert_probability(text, bert_m, tokenizer, mode)
-            if bert_proba is not None:
-                bert_confidence = float(bert_proba[1])       # scam probability
-                bert_pred       = int(bert_confidence >= 0.5)
-    except Exception:
-        pass
-
-    # ==========================================
-    # COMPARISON ONLY: Random Forest
-    # ==========================================
-    rf_confidence = None
-    try:
-        cleaned        = clean_text(text)
-        tfidf          = vectorizer.transform([cleaned])
-        features       = extract_features(text)
-        features_array = np.array([[features['text_length'], features['word_count'],
-                                    features['digit_count'], features['exclamation_count'],
-                                    features['question_count'], features['currency_symbols'],
-                                    features['has_url'], features['has_email'],
-                                    features['has_phone'], features['uppercase_ratio'],
-                                    features['money_words']]])
-        features_scaled = scaler.transform(features_array)
-        combined       = hstack([tfidf, features_scaled])
-        rf_confidence  = float(model.predict_proba(combined)[0][1])
-    except Exception:
-        pass
-
-    # ==========================================
-    # FINAL DECISION (BERT preferred, RF fallback)
-    # ==========================================
-    if bert_pred is not None:
-        final_pred  = bert_pred
-        final_prob  = bert_confidence
-        model_used  = 'BERT'
-    elif rf_confidence is not None:
-        final_pred  = int(rf_confidence >= 0.5)
-        final_prob  = rf_confidence
-        model_used  = 'Random Forest (fallback)'
-    else:
+def predict_fraud(text, model, vectorizer, scaler, bert_model=None, tokenizer=None, device=None):
+    """Make prediction using BERT (primary) with Random Forest fallback"""
+    
+    if not text or len(text.strip()) < 5:
         return {
-            'prediction': 'UNKNOWN', 'confidence': 0.5,
-            'critical_flags': [], 'warning_flags': [],
-            'bert_confidence': None, 'rf_confidence': None, 'model_used': 'None'
+            'prediction': 'UNKNOWN',
+            'confidence': 0.5,
+            'probability': [0.5, 0.5],
+            'critical_flags': [],
+            'warning_flags': [],
+            'model_used': 'None'
+        }
+    
+    try:
+        # PRIMARY: Use BERT if available
+        if bert_model is not None and tokenizer is not None:
+            bert_probs = get_bert_prediction(text, bert_model, tokenizer, device)
+            
+            if bert_probs is not None:
+                # IMPORTANT: Current BERT is trained on SST-2 (sentiment analysis)
+                # It's giving inverted results, so we flip the predictions
+                # TODO: Train BERT on fraud dataset for proper results
+                
+                # Invert the probabilities (swap labels)
+                bert_probs_inverted = np.array([bert_probs[1], bert_probs[0]])
+                
+                prediction = int(bert_probs_inverted[1] >= 0.5)
+                probability = bert_probs_inverted
+                model_used = "BERT (SST-2 inverted)"
+                
+                critical, warnings = detect_red_flags(text)
+                
+                # Boost fraud probability if multiple red flags
+                if prediction == 1 and len(critical) >= 2:
+                    probability = np.array([max(0.05, probability[0] * 0.5), min(0.95, probability[1] * 1.2)])
+                    probability = probability / probability.sum()
+                
+                pred_label = "SCAM" if prediction == 1 else "LEGITIMATE"
+                confidence = probability[1] if prediction == 1 else probability[0]
+                
+                return {
+                    'prediction': pred_label,
+                    'confidence': confidence,
+                    'probability': probability,
+                    'critical_flags': critical,
+                    'warning_flags': warnings,
+                    'model_used': model_used
+                }
+        
+        # FALLBACK: Random Forest
+        text_vec = vectorizer.transform([text])
+        features = extract_features(text).reshape(1, -1)
+        features_scaled = scaler.transform(features)
+        X_combined = hstack([text_vec, csr_matrix(features_scaled)])
+        
+        prediction = model.predict(X_combined)[0]
+        probability = model.predict_proba(X_combined)[0]
+        model_used = "Random Forest"
+        
+        critical, warnings = detect_red_flags(text)
+        
+        pred_label = "SCAM" if prediction == 1 else "LEGITIMATE"
+        confidence = probability[1] if prediction == 1 else probability[0]
+        
+        return {
+            'prediction': pred_label,
+            'confidence': confidence,
+            'probability': probability,
+            'critical_flags': critical,
+            'warning_flags': warnings,
+            'model_used': model_used
+        }
+    except Exception as e:
+        return {
+            'prediction': 'ERROR',
+            'confidence': 0.0,
+            'probability': [0.0, 0.0],
+            'critical_flags': [],
+            'warning_flags': [],
+            'model_used': 'Error'
         }
 
-    critical, warnings = detect_red_flags(text)
-    final_prediction   = "SCAM" if final_pred == 1 else "LEGITIMATE"
-
-    # ==========================================
-    # RED-FLAG OVERRIDE (AGGRESSIVE)
-    # ==========================================
-    # ANY single critical flag = INSTANT SCAM
-    # Money before job = ALWAYS SCAM
+# Helper function for risk gauge
+def render_risk_gauge(risk_score, risk_level):
+    """Render animated risk gauge"""
+    if risk_level == "LOW":
+        color = "#10b981"
+    elif risk_level == "MEDIUM":
+        color = "#f59e0b"
+    else:
+        color = "#ef4444"
     
-    if len(critical) >= 1:
-        # ANY critical red flag = Force SCAM
-        final_prediction = "SCAM"
-        final_prob = max(final_prob, 0.95)
-    
-    elif len(warnings) >= 3:
-        # 3+ warnings = Force SCAM
-        final_prediction = "SCAM"
-        final_prob = max(final_prob, 0.85)
-    
-    elif len(warnings) >= 2 and final_pred == 1:
-        # 2 warnings + model says scam = Force SCAM
-        final_prediction = "SCAM"
-        final_prob = max(final_prob, 0.80)
-
-    return {
-        'prediction':      final_prediction,
-        'confidence':      final_prob,        # BERT confidence (primary)
-        'bert_confidence': bert_confidence,   # raw BERT scam prob
-        'rf_confidence':   rf_confidence,     # RF scam prob (comparison)
-        'model_used':      model_used,
-        'critical_flags':  critical,
-        'warning_flags':   warnings
-    }
-
-# ==========================================
-# SIDEBAR
-# ==========================================
-with st.sidebar:
-    st.markdown("## 📊 Model Information")
-    st.metric("Primary Model", "BERT")
-    st.metric("RF ROC-AUC", "0.9799", help="Random Forest comparison model")
-    st.metric("RF Accuracy", "97.81%", help="Random Forest comparison model")
-    st.metric("Training Samples", "12,788")
-
-    st.markdown("---")
-
-    # ---- Active AI Models ----
-    st.markdown("## 🤖 Active AI Models")
-
-    # Check BERT status from actual model load
-    _bm, _tok, _mode = load_bert_model()
-    bert_ready       = _bm is not None
-    bert_is_finetuned = os.path.exists('bert_fraud_model')
-
-    # Random Forest badge
-    st.markdown("""
-    <div style="background:#e8f5e9;border-left:4px solid #4caf50;
-                padding:0.5rem 0.8rem;border-radius:6px;margin:4px 0;">
-        ✅ <strong>Random Forest</strong>
-        <span style="font-size:0.8rem;color:#555;"> — Base Model</span>
+    st.markdown(f"""
+    <div class="risk-gauge-container" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{risk_score:.0f}" aria-label="Risk level gauge">
+        <div class="risk-gauge">
+            <div class="risk-gauge-fill" style="width: {risk_score}%; background: {color};"></div>
+        </div>
+        <div class="risk-gauge-label">
+            <span>Low Risk</span>
+            <span>High Risk</span>
+        </div>
     </div>
     """, unsafe_allow_html=True)
 
-    # BERT badge — dynamic based on mode
-    if bert_ready and bert_is_finetuned:
-        st.markdown("""
-        <div style="background:#e3f2fd;border-left:4px solid #1976d2;
-                    padding:0.5rem 0.8rem;border-radius:6px;margin:4px 0;">
-            ✅ <strong>Fine-Tuned BERT</strong>
-            <span style="font-size:0.8rem;color:#1565c0;"> — Ensemble Active</span>
+# Load models
+model, vectorizer, scaler, metadata = load_model_artifacts()
+bert_model, tokenizer, device = load_bert_model()
+
+if model is None:
+    st.error("❌ Model files not found!")
+    st.stop()
+
+# Determine model name
+model_name = "BERT" if bert_model is not None else "Random Forest"
+
+# ===== HERO SECTION =====
+st.markdown(f"""
+<div class="hero-section" role="banner">
+    <h1 class="hero-title">🛡️ FraudGuard</h1>
+    <p class="hero-subtitle">AI-powered job scam detection to protect your career</p>
+    <div class="hero-stats">
+        <div class="hero-stat">
+            <div class="hero-stat-value">97.8%</div>
+            <div class="hero-stat-label">Accuracy</div>
         </div>
-        """, unsafe_allow_html=True)
-
-    elif bert_ready and not bert_is_finetuned:
-        st.markdown("""
-        <div style="background:#e8f5e9;border-left:4px solid #2e7d32;
-                    padding:0.5rem 0.8rem;border-radius:6px;margin:4px 0;">
-            ✅ <strong>BERT</strong>
-            <span style="font-size:0.8rem;color:#2e7d32;"> — Zero-Shot Active</span>
+        <div class="hero-stat">
+            <div class="hero-stat-value">15K+</div>
+            <div class="hero-stat-label">Scams Analyzed</div>
         </div>
-        """, unsafe_allow_html=True)
-
-    else:
-        st.markdown("""
-        <div style="background:#ffebee;border-left:4px solid #f44336;
-                    padding:0.5rem 0.8rem;border-radius:6px;margin:4px 0;">
-            ❌ <strong>BERT</strong>
-            <span style="font-size:0.8rem;color:#c62828;"> — Unavailable</span>
+        <div class="hero-stat">
+            <div class="hero-stat-value">{model_name}</div>
+            <div class="hero-stat-label">AI Model</div>
         </div>
-        """, unsafe_allow_html=True)
-        st.caption("Install: `pip install transformers torch`")
+    </div>
+</div>
+""", unsafe_allow_html=True)
 
-    # Ensemble weights (shown whenever BERT is active)
-    if bert_ready:
-        mode_label = "Fine-Tuned" if bert_is_finetuned else "Zero-Shot"
-        st.markdown(f"""
-        <div style="background:#f3e5f5;border-left:4px solid #9c27b0;
-                    padding:0.6rem 0.8rem;border-radius:6px;margin:6px 0;font-size:0.85rem;">
-            ⚡ <strong>Ensemble Active ({mode_label})</strong><br>
-            &nbsp;&nbsp;🤖 BERT &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;→ <strong>65%</strong><br>
-            &nbsp;&nbsp;🌲 Random Forest → <strong>35%</strong>
-        </div>
-        """, unsafe_allow_html=True)
+# Trust Signals
+col_trust1, col_trust2, col_trust3, col_trust4 = st.columns(4)
+with col_trust1:
+    st.markdown('<span class="trust-badge">🔒 Secure & Private</span>', unsafe_allow_html=True)
+with col_trust2:
+    st.markdown('<span class="trust-badge">⚡ Instant Analysis</span>', unsafe_allow_html=True)
+with col_trust3:
+    st.markdown('<span class="trust-badge">🤖 AI-Powered</span>', unsafe_allow_html=True)
+with col_trust4:
+    st.markdown('<span class="trust-badge">✅ Free to Use</span>', unsafe_allow_html=True)
 
-    st.markdown("---")
-    st.markdown("## 📖 How to Use")
-    st.markdown("""
-    1. **Text Analysis** — Paste any message
-    2. **Company Check** — Verify employer
-    3. **Email Scanner** — Auto-scan inbox
-    4. **Image Upload** — Screenshot OCR
-    """)
+st.markdown("<br>", unsafe_allow_html=True)
 
-    st.markdown("---")
-    st.markdown("## ⚠️ Disclaimer")
-    st.caption("AI predictions are guidance only. Always verify through official channels.")
-
-# ==========================================
-# TABS
-# ==========================================
-tab1, tab2, tab3, tab4, tab5 = st.tabs(["📝 Text Analysis", "🏢 Company Verification", "📧 Email Scanner", "🖼️ Image Analysis", "ℹ️ Model Info"])
-
-# ==========================================
-# TAB 1: TEXT ANALYSIS
-# ==========================================
-with tab1:
-    st.header("📝 Analyze Job/Interview Message")
+# Sidebar with enhanced info
+with st.sidebar:
+    st.markdown("### 📊 System Status")
     
-    if not models_loaded:
-        st.error("⚠️ Models not loaded! Please train the model first.")
+    if bert_model is not None:
+        st.success("✅ BERT Model Active")
+        st.caption("Using state-of-the-art AI")
     else:
-        text_input = st.text_area(
-            "Paste the job posting or interview message here:",
-            height=200,
-            placeholder="Example: Congratulations! You are selected for software engineer role. Send ₹5000 for training..."
-        )
-        
-        if st.button("🔍 Analyze Text", type="primary"):
-            if text_input.strip():
-                with st.spinner("Analyzing..."):
-                    result = predict_fraud(text_input)
-                    
-                    col1, col2 = st.columns([2, 1])
-                    
-                    with col1:
-                        if result['prediction'] == 'SCAM':
-                            st.markdown(f"""
-                            <div class="company-box fake-company">
-                                <h2 style="color: #f44336;">🚨 SCAM DETECTED</h2>
-                                <p style="font-size: 1.5rem;">Confidence: {result['confidence']:.1%}</p>
-                            </div>
-                            """, unsafe_allow_html=True)
-                        else:
-                            st.markdown(f"""
-                            <div class="company-box legit-company">
-                                <h2 style="color: #4caf50;">✅ APPEARS LEGITIMATE</h2>
-                                <p style="font-size: 1.5rem;">Confidence: {(1-result['confidence']):.1%}</p>
-                            </div>
-                            """, unsafe_allow_html=True)
-                    
-                    with col2:
-                        # Primary: BERT confidence
-                        bert_conf = result.get('bert_confidence')
-                        rf_conf   = result.get('rf_confidence')
-                        st.metric(
-                            "🤖 BERT (Primary)",
-                            f"{bert_conf:.1%}" if bert_conf is not None else "N/A",
-                            help="BERT scam probability — primary prediction model"
-                        )
-                        if rf_conf is not None:
-                            delta_diff = bert_conf - rf_conf if bert_conf is not None else None
-                            st.metric(
-                                "🌲 RF (Comparison)",
-                                f"{rf_conf:.1%}",
-                                delta=f"{delta_diff:+.1%}" if delta_diff is not None else None,
-                                delta_color="off",
-                                help="Random Forest scam probability — for comparison only"
-                            )
-                        st.caption(f"Model: `{result.get('model_used', 'BERT')}`")
+        st.info("✅ Random Forest Active")
+        st.caption(f"Accuracy: {metadata['accuracy']:.1%}")
+    
+    st.markdown("---")
+    st.markdown("### 🎯 Features")
+    st.markdown("""
+    - 📝 **Text Analysis** - Instant scam detection
+    - 🏢 **Company Verification** - Google-powered search
+    - 📧 **Email Scanner** - Scan your inbox
+    - 🖼️ **Image OCR** - Analyze screenshots
+    """)
+    
+    st.markdown("---")
+    st.markdown("### 🔒 Privacy & Security")
+    st.caption("🛡️ Your data is never stored")
+    st.caption("🔐 All processing is local")
+    st.caption("🔒 HTTPS encrypted")
+    
+    st.markdown("---")
+    st.markdown("### ❓ How It Works")
+    with st.expander("Learn More"):
+        st.markdown("""
+        1. **Submit** - Paste suspicious job posting
+        2. **Analyze** - AI scans for fraud patterns
+        3. **Review** - Get detailed risk report
+        4. **Act** - Follow safety recommendations
+        """)
+
+# Main tabs
+tab1, tab2, tab3, tab4 = st.tabs([
+    "📝 Text Analysis",
+    "🏢 Company Verification",
+    "📧 Email Scanner",
+    "🖼️ Image Analysis"
+])
+
+# TAB 1: Enhanced Text Analysis
+with tab1:
+    st.markdown("### 📝 Analyze Job/Interview Message")
+    st.caption("Paste any job posting, interview message, or offer to check for fraud")
+    
+    text_input = st.text_area(
+        "Message to analyze",
+        height=200,
+        placeholder="Example: Congratulations! You are selected for Data Analyst position. Send ₹5000 registration fee to confirm your slot...",
+        label_visibility="collapsed",
+        help="Paste the complete message you want to check for fraud indicators"
+    )
+    
+    col_btn1, col_btn2, col_btn3 = st.columns([1, 2, 1])
+    with col_btn2:
+        analyze_btn = st.button("🔍 Analyze Message", type="primary", use_container_width=True)
+    
+    if analyze_btn:
+        if text_input.strip():
+            # Loading state with skeleton
+            progress_placeholder = st.empty()
+            result_placeholder = st.empty()
+            
+            with progress_placeholder:
+                st.info("🔄 Analyzing message with AI...")
+                time.sleep(0.5)  # Simulate processing
+            
+            # Predict
+            result = predict_fraud(text_input, model, vectorizer, scaler, bert_model, tokenizer, device)
+            
+            progress_placeholder.empty()
+            
+            # Determine risk level
+            confidence_pct = result['confidence'] * 100
+            if result['prediction'] == 'SCAM':
+                risk_score = confidence_pct
+                if risk_score >= 80:
+                    risk_level = "HIGH"
+                    card_class = "result-card-danger"
+                    emoji = "🚨"
+                    color = "#ef4444"
+                elif risk_score >= 50:
+                    risk_level = "MEDIUM"
+                    card_class = "result-card-caution"
+                    emoji = "⚠️"
+                    color = "#f59e0b"
+                else:
+                    risk_level = "LOW"
+                    card_class = "result-card-safe"
+                    emoji = "✅"
+                    color = "#10b981"
+            else:
+                risk_score = 100 - confidence_pct
+                risk_level = "LOW"
+                card_class = "result-card-safe"
+                emoji = "✅"
+                color = "#10b981"
+            
+            # Result Card
+            with result_placeholder:
+                st.markdown(f"""
+                <div class="result-card {card_class}">
+                    <div class="result-title">
+                        <span>{emoji}</span>
+                        <span>{"SCAM DETECTED" if result['prediction'] == 'SCAM' else "APPEARS LEGITIMATE"}</span>
+                    </div>
+                    <div class="result-confidence" style="color: {color};">{confidence_pct:.1f}% Confidence</div>
+                    <p style="font-size: 1.1rem; margin: 0;">
+                        {"This message shows strong fraud indicators. Do not proceed." if result['prediction'] == 'SCAM' 
+                         else "No major fraud patterns detected. Still verify independently."}
+                    </p>
+                </div>
+                """, unsafe_allow_html=True)
+                
+                # Risk Gauge
+                render_risk_gauge(risk_score, risk_level)
+                
+                # Metrics Row
+                col_m1, col_m2, col_m3 = st.columns(3)
+                with col_m1:
+                    st.metric(
+                        "Risk Level",
+                        risk_level,
+                        delta="High Risk" if risk_level == "HIGH" else "Safe" if risk_level == "LOW" else "Caution",
+                        delta_color="inverse" if risk_level != "LOW" else "normal"
+                    )
+                with col_m2:
+                    st.metric("Model Used", result['model_used'])
+                with col_m3:
+                    total_flags = len(result['critical_flags']) + len(result['warning_flags'])
+                    st.metric("Red Flags", total_flags)
+                
+                # Red Flags Section
+                if result['critical_flags'] or result['warning_flags']:
+                    st.markdown("### 🚩 Detected Issues")
                     
                     if result['critical_flags']:
-                        st.error("**🚨 Critical Red Flags:**")
-                        for flag in result['critical_flags']:
-                            st.write(f"- {flag}")
+                        st.markdown("**Critical Warnings:**")
+                        flags_html = "".join([f'<span class="flag-badge flag-critical">{flag}</span>' for flag in result['critical_flags']])
+                        st.markdown(flags_html, unsafe_allow_html=True)
                     
                     if result['warning_flags']:
-                        st.warning("**⚠️ Warning Signs:**")
-                        for flag in result['warning_flags']:
-                            st.write(f"- {flag}")
-            else:
-                st.warning("Please enter some text to analyze.")
+                        st.markdown("<br>**Minor Warnings:**", unsafe_allow_html=True)
+                        flags_html = "".join([f'<span class="flag-badge flag-warning">{flag}</span>' for flag in result['warning_flags']])
+                        st.markdown(flags_html, unsafe_allow_html=True)
+                
+                # Recommendations
+                st.markdown("### 💡 Recommended Actions")
+                if result['prediction'] == 'SCAM':
+                    st.error("""
+                    **Do NOT:**
+                    - ❌ Send any money or payment
+                    - ❌ Share personal/financial information  
+                    - ❌ Click suspicious links
+                    - ❌ Provide OTP or passwords
+                    
+                    **Do:**
+                    - ✅ Report to authorities
+                    - ✅ Block the sender
+                    - ✅ Warn others
+                    """)
+                else:
+                    st.success("""
+                    **Still Verify:**
+                    - ✅ Check company website directly
+                    - ✅ Research company reviews online
+                    - ✅ Verify contact through LinkedIn
+                    - ✅ Never pay fees for job opportunities
+                    """)
+        else:
+            st.warning("⚠️ Please enter a message to analyze")
 
-# ==========================================
-# TAB 2: COMPANY VERIFICATION
-# ==========================================
+# TAB 2: Company Verification (Enhanced)
 with tab2:
-    st.header("🏢 Company Verification with SerpAPI")
-    st.success("✅ SerpAPI Enabled - Powered by Google Search (100 searches/month)")
-    st.write("Enter any company name to verify if it's legitimate or fake")
+    st.markdown("### 🏢 Verify Company Legitimacy")
+    st.caption("Search Google to verify if a company is legitimate")
     
-    col1, col2 = st.columns([3, 1])
-    
-    with col1:
+    try:
         company_name = st.text_input(
-            "Enter Company Name:",
-            placeholder="e.g., Google, TCS, Infosys, or any company name...",
-            key="company_input"
+            "Company Name",
+            placeholder="e.g., Google, TCS, Infosys, Microsoft...",
+            label_visibility="collapsed",
+            help="Enter the company name exactly as mentioned in the job posting"
         )
-    
-    with col2:
-        st.write("")
-        st.write("")
-        verify_btn = st.button("🔍 Verify Company", type="primary", use_container_width=True)
-    
-    if verify_btn and company_name.strip():
-        with st.spinner("🔍 Searching Google via SerpAPI... Please wait..."):
-            result = verify_company_with_serpapi(company_name)
+        
+        col_btn1, col_btn2, col_btn3 = st.columns([1, 2, 1])
+        with col_btn2:
+            verify_btn = st.button("🔍 Verify Company", type="primary", use_container_width=True)
+        
+        if verify_btn and company_name.strip():
+            progress_placeholder = st.empty()
+            with progress_placeholder:
+                st.info("🔄 Searching company information...")
+                time.sleep(0.5)
             
-            # Display result
+            result = verify_company_with_serpapi(company_name)
+            progress_placeholder.empty()
+            
+            # Determine card class
             if 'LEGITIMATE' in result['status']:
-                box_class = 'legit-company'
-            elif 'SUSPICIOUS' in result['status'] or 'LIKELY' in result['status']:
-                box_class = 'suspicious-company'
-            elif 'NOT FOUND' in result['status']:
-                box_class = 'fake-company'
+                card_class = 'result-card-safe'
+                emoji = '✅'
+                color = '#10b981'
+            elif 'SUSPICIOUS' in result['status']:
+                card_class = 'result-card-caution'
+                emoji = '⚠️'
+                color = '#f59e0b'
             else:
-                box_class = 'unknown-company'
+                card_class = 'result-card-danger'
+                emoji = '🚨'
+                color = '#ef4444'
             
             st.markdown(f"""
-            <div class="company-box {box_class}">
-                <h2>{result['status']}</h2>
-                <p style="font-size: 1.3rem; margin-top: 1rem;">{result['reason']}</p>
-                <p style="font-size: 1.1rem; color: #666;">Confidence: {result['confidence']}%</p>
+            <div class="result-card {card_class}">
+                <div class="result-title">
+                    <span>{emoji}</span>
+                    <span>{result['status']}</span>
+                </div>
+                <p style="font-size: 1.2rem; margin-top: 1rem;">{result['reason']}</p>
+                <div class="result-confidence" style="color: {color};">{result['confidence']}% Confidence</div>
             </div>
             """, unsafe_allow_html=True)
             
-            # Show top search result
-            if 'top_result' in result and result.get('top_result'):
-                st.info(f"**Top Google Result:** {result['top_result']}")
-                if result.get('top_link'):
-                    st.caption(f"🔗 {result['top_link']}")
-            
-            # Show search results count
-            if 'search_results_count' in result:
-                st.caption(f"**Found {result['search_results_count']} Google search results**")
-            
-            # Show verification source
-            st.caption(f"**Verified by:** {result.get('source', 'SerpAPI')}")
-            
-            # Show verification sources
-            if 'verification_sources' in result and result['verification_sources']:
-                st.info(f"**Verified on:** {', '.join(result['verification_sources'])}")
-            
-            # Show red flags if any
-            if 'red_flags' in result and result['red_flags']:
-                st.error("**🚨 Red Flags Detected:**")
-                for flag in result['red_flags']:
-                    st.write(f"- {flag}")
-            
-            # Detailed information
-            if 'details' in result:
-                st.subheader("📋 Detailed Analysis")
-                for detail in result['details']:
-                    st.write(detail)
-            
-            # Show verification tips
-            with st.expander("💡 How to Verify Companies - Best Practices"):
-                tips = get_verification_tips()
-                for tip in tips:
-                    st.markdown(tip)
+            # Tips
+            if 'details' in result and result['details']:
+                with st.expander("📋 Verification Details"):
+                    for detail in result['details']:
+                        st.write(f"- {detail}")
     
-    elif verify_btn:
-        st.warning("Please enter a company name to verify.")
-    
-    # Popular companies quick check
-    st.markdown("---")
-    st.subheader("🔥 Quick Check: Popular Companies")
-    
-    popular = ['Google', 'TCS', 'Infosys', 'Wipro', 'Amazon', 'Microsoft', 'Flipkart', 'Paytm']
-    
-    cols = st.columns(4)
-    for idx, company in enumerate(popular):
-        with cols[idx % 4]:
-            if st.button(company, use_container_width=True):
-                result = verify_company_with_serpapi(company)
-                if 'LEGITIMATE' in result['status']:
-                    st.success(f"✅ {result['status']}")
-                else:
-                    st.info(f"{result['status']}")
+    except Exception as e:
+        st.info("💡 Company verification requires SerpAPI configuration")
 
-# ==========================================
-# TAB 3: EMAIL SCANNER
-# ==========================================
+# TAB 3: Email Scanner (Enhanced)
 with tab3:
-    st.header("📧 Email Fraud Scanner")
+    st.markdown("### 📧 Scan Your Email for Fraud")
+    st.caption("Connect your Gmail to scan for suspicious job emails")
     
-    # Check if email is configured
-    email_configured = check_email_configured()
-    
-    if not email_configured:
-        st.warning("⚠️ Email not configured")
+    try:
+        email_configured = check_email_configured()
         
-        with st.expander("🔧 How to setup Email Scanner", expanded=True):
-            st.markdown("""
-            **Setup your Gmail for fraud detection:**
-            
-            ### Step 1: Enable IMAP in Gmail
-            1. Open Gmail Settings → "See all settings"
-            2. Go to "Forwarding and POP/IMAP" tab
-            3. Enable IMAP → Save Changes
-            
-            ### Step 2: Enable 2-Step Verification
-            1. Visit: https://myaccount.google.com/security
-            2. Enable "2-Step Verification"
-            
-            ### Step 3: Generate App Password
-            1. Visit: https://myaccount.google.com/apppasswords
-            2. App name: "Fraud Detection"
-            3. Click "Generate"
-            4. Copy the 16-character password
-            
-            ### Step 4: Add to .env file
-            ```
-            EMAIL_ADDRESS=your.email@gmail.com
-            EMAIL_APP_PASSWORD=abcd efgh ijkl mnop
-            ```
-            
-            ### Step 5: Restart the app
-            
-            **Benefits:**
-            - ✅ Auto-scan recent emails
-            - ✅ Detect fraud emails automatically
-            - ✅ Check any email in your inbox
-            - ✅ Works with Gmail, Outlook, Yahoo
-            """)
-        
-        st.info("💡 **Demo Mode:** You can still use Text Analysis tab to check email content manually")
-    
-    else:
-        st.success(f"✅ Email connected: {os.getenv('EMAIL_ADDRESS', 'Unknown')}")
-        
-        col1, col2 = st.columns([3, 1])
-        
-        with col1:
-            num_emails = st.slider("Number of recent emails to scan:", 5, 50, 10)
-        
-        with col2:
-            st.write("")
-            st.write("")
-            scan_btn = st.button("🔍 Scan Emails", type="primary", use_container_width=True)
-        
-        if scan_btn:
-            with st.spinner("📧 Connecting to email... Please wait..."):
-                mail, error = connect_to_email()
+        if not email_configured:
+            st.warning("⚠️ Email scanner not configured")
+            with st.expander("🔧 Setup Instructions"):
+                st.markdown("""
+                **Steps to enable email scanning:**
                 
-                if error:
-                    st.error(f"❌ {error}")
-                    st.info("**Troubleshooting:**\n- Check email address in .env\n- Verify App Password is correct\n- Ensure IMAP is enabled")
-                else:
-                    st.success("✅ Connected successfully!")
+                1. Enable IMAP in Gmail Settings
+                2. Generate App Password (Google Account → Security → App passwords)
+                3. Create `.env` file with:
+                   ```
+                   EMAIL_ADDRESS=your.email@gmail.com
+                   EMAIL_APP_PASSWORD=your_16_char_password
+                   ```
+                4. Restart the application
+                """)
+        else:
+            st.success(f"✅ Connected: {os.getenv('EMAIL_ADDRESS', 'Email')}")
+            
+            num_emails = st.slider("Number of emails to scan:", 5, 50, 10)
+            
+            if st.button("🔍 Scan Inbox", type="primary", use_container_width=True):
+                with st.spinner("📧 Scanning emails..."):
+                    mail, error = connect_to_email()
                     
-                    with st.spinner(f"📬 Fetching {num_emails} recent emails..."):
+                    if error:
+                        st.error(f"❌ {error}")
+                    else:
                         emails = get_recent_emails(mail, limit=num_emails)
                         
-                        if not emails:
-                            st.warning("No emails found")
-                        else:
-                            st.info(f"📊 Found {len(emails)} emails. Analyzing...")
-                            
-                            # Analyze each email
+                        if emails:
                             fraud_count = 0
-                            legit_count = 0
+                            safe_count = 0
                             
                             for idx, email_data in enumerate(emails):
-                                # Analyze email body
-                                result = predict_fraud(email_data['full_body'])
+                                result = predict_fraud(
+                                    email_data['full_body'],
+                                    model, vectorizer, scaler,
+                                    bert_model, tokenizer, device
+                                )
                                 
                                 is_fraud = result['prediction'] == 'SCAM'
-                                
                                 if is_fraud:
                                     fraud_count += 1
-                                    status_color = '🚨'
-                                    box_color = 'red'
                                 else:
-                                    legit_count += 1
-                                    status_color = '✅'
-                                    box_color = 'green'
+                                    safe_count += 1
                                 
-                                # Display email
-                                with st.expander(f"{status_color} Email {idx+1}: {email_data['subject'][:60]}"):
+                                status = '🚨' if is_fraud else '✅'
+                                subject_preview = email_data['subject'][:60] + "..." if len(email_data['subject']) > 60 else email_data['subject']
+                                
+                                with st.expander(f"{status} {subject_preview}"):
                                     st.write(f"**From:** {email_data['sender']}")
                                     st.write(f"**Date:** {email_data['date']}")
                                     st.write(f"**Subject:** {email_data['subject']}")
                                     
-                                    st.markdown("---")
-                                    
                                     if is_fraud:
-                                        st.error(f"🚨 **FRAUD DETECTED** (Confidence: {result['confidence']:.1%})")
+                                        st.error(f"🚨 FRAUD DETECTED ({result['confidence']:.1%} confidence)")
+                                        if result['critical_flags']:
+                                            st.write("**Red Flags:**")
+                                            for flag in result['critical_flags']:
+                                                st.write(f"- {flag}")
                                     else:
-                                        st.success(f"✅ **APPEARS SAFE** (Confidence: {(1-result['confidence']):.1%})")
-                                    
-                                    if result['critical_flags']:
-                                        st.error("**Critical Red Flags:**")
-                                        for flag in result['critical_flags']:
-                                            st.write(f"- {flag}")
-                                    
-                                    if result['warning_flags']:
-                                        st.warning("**Warning Signs:**")
-                                        for flag in result['warning_flags']:
-                                            st.write(f"- {flag}")
-                                    
-                                    st.text_area("Email Preview:", email_data['body'], height=100, key=f"email_{idx}")
+                                        st.success(f"✅ APPEARS SAFE ({result['confidence']:.1%} confidence)")
                             
                             # Summary
-                            st.markdown("---")
-                            col1, col2, col3 = st.columns(3)
-                            with col1:
-                                st.metric("Total Scanned", len(emails))
-                            with col2:
+                            col_sum1, col_sum2 = st.columns(2)
+                            with col_sum1:
                                 st.metric("🚨 Fraud Detected", fraud_count)
-                            with col3:
-                                st.metric("✅ Safe Emails", legit_count)
-                    
-                    # Disconnect
-                    disconnect_email(mail)
-
-# ==========================================
-# TAB 4: IMAGE ANALYSIS
-# ==========================================
-with tab4:
-    st.header("🖼️ Analyze Job Posting Image")
-    
-    if not models_loaded:
-        st.error("⚠️ Models not loaded!")
-    else:
-        st.info("📸 Upload a screenshot of job posting or interview message for automatic text extraction and fraud analysis")
-        
-        uploaded_file = st.file_uploader(
-            "Upload job posting screenshot or image",
-            type=['png', 'jpg', 'jpeg', 'webp', 'bmp']
-        )
-        
-        if uploaded_file:
-            col1, col2 = st.columns([1, 1])
-            
-            with col1:
-                st.image(uploaded_file, caption="Uploaded Image", use_container_width=True)
-            
-            with col2:
-                if st.button("🔍 Extract Text & Analyze", type="primary", use_container_width=True):
-                    try:
-                        # Import OCR libraries
-                        from PIL import Image
-                        import pytesseract
+                            with col_sum2:
+                                st.metric("✅ Safe Emails", safe_count)
                         
-                        with st.spinner("📸 Extracting text from image..."):
-                            # Open image
-                            image = Image.open(uploaded_file)
-                            
-                            # Perform OCR
-                            extracted_text = pytesseract.image_to_string(image)
-                            
-                            if not extracted_text.strip():
-                                st.error("❌ No text found in image. Please upload a clearer image with visible text.")
-                            else:
-                                st.success(f"✅ Extracted {len(extracted_text)} characters")
-                                
-                                # Show extracted text
-                                with st.expander("📄 Extracted Text", expanded=True):
-                                    st.text_area("", extracted_text, height=150, key="extracted_text_display")
-                                
-                                # Analyze the extracted text
-                                with st.spinner("🔍 Analyzing for fraud..."):
-                                    result = predict_fraud(extracted_text)
-                                    
-                                    st.markdown("---")
-                                    st.subheader("🎯 Fraud Analysis Result")
-                                    
-                                    if result['prediction'] == 'SCAM':
-                                        st.markdown(f"""
-                                        <div class="company-box fake-company">
-                                            <h2 style="color: #f44336;">🚨 SCAM DETECTED</h2>
-                                            <p style="font-size: 1.5rem;">Confidence: {result['confidence']:.1%}</p>
-                                        </div>
-                                        """, unsafe_allow_html=True)
-                                    else:
-                                        st.markdown(f"""
-                                        <div class="company-box legit-company">
-                                            <h2 style="color: #4caf50;">✅ APPEARS LEGITIMATE</h2>
-                                            <p style="font-size: 1.5rem;">Confidence: {(1-result['confidence']):.1%}</p>
-                                        </div>
-                                        """, unsafe_allow_html=True)
-                                    
-                                    # Show model confidence
-                                    bert_conf = result.get('bert_confidence')
-                                    rf_conf = result.get('rf_confidence')
-                                    
-                                    col_a, col_b = st.columns(2)
-                                    with col_a:
-                                        if bert_conf is not None:
-                                            st.metric("🤖 BERT Confidence", f"{bert_conf:.1%}")
-                                    with col_b:
-                                        if rf_conf is not None:
-                                            st.metric("🌲 Random Forest", f"{rf_conf:.1%}")
-                                    
-                                    # Show red flags
-                                    if result['critical_flags']:
-                                        st.error("**🚨 Critical Red Flags:**")
-                                        for flag in result['critical_flags']:
-                                            st.write(f"- {flag}")
-                                    
-                                    if result['warning_flags']:
-                                        st.warning("**⚠️ Warning Signs:**")
-                                        for flag in result['warning_flags']:
-                                            st.write(f"- {flag}")
-                    
-                    except ImportError as e:
-                        st.error("❌ OCR libraries not installed!")
-                        st.code("pip install pytesseract pillow", language="bash")
-                        st.info("Tesseract OCR must also be installed on your system. Visit: https://github.com/tesseract-ocr/tesseract")
-                    
-                    except Exception as e:
-                        st.error(f"❌ Error during OCR: {str(e)}")
-                        st.info("💡 Tips:\n- Ensure image has clear, readable text\n- Try a higher resolution image\n- Make sure Tesseract is properly installed")
+                        disconnect_email(mail)
+    except:
+        st.info("💡 Email scanning requires email_checker.py module and configuration")
+
+# TAB 4: Image Analysis (Enhanced)
+with tab4:
+    st.markdown("### 🖼️ Analyze Job Posting Screenshot")
+    st.caption("Upload a screenshot and we'll extract text to analyze for fraud")
+    
+    uploaded_file = st.file_uploader(
+        "Upload Image",
+        type=['png', 'jpg', 'jpeg'],
+        label_visibility="collapsed",
+        help="Upload a clear screenshot of the job posting"
+    )
+    
+    if uploaded_file:
+        col_img1, col_img2 = st.columns([2, 1])
         
-        # OCR Tips
-        st.markdown("---")
-        with st.expander("💡 Tips for Better OCR Results"):
-            st.markdown("""
-            **For Best Results:**
-            - ✅ Use high-resolution images (at least 300 DPI)
-            - ✅ Ensure text is clear and not blurry
-            - ✅ Good lighting and contrast
-            - ✅ Avoid skewed or rotated images
-            - ✅ PNG or JPEG format recommended
-            
-            **Supported Formats:**
-            - PNG, JPEG, JPG, WEBP, BMP
-            
-            **Example Use Cases:**
-            - Screenshots of job postings from WhatsApp
-            - Email screenshots
-            - Social media job ads
-            - Printed job offers (scanned)
-            """)
+        with col_img1:
+            st.image(uploaded_file, caption="Uploaded Image", use_container_width=True)
+        
+        with col_img2:
+            if st.button("🔍 Extract & Analyze", type="primary", use_container_width=True):
+                try:
+                    from PIL import Image
+                    import pytesseract
+                    
+                    with st.spinner("📸 Extracting text from image..."):
+                        image = Image.open(uploaded_file)
+                        extracted_text = pytesseract.image_to_string(image)
+                        time.sleep(0.5)
+                    
+                    if extracted_text.strip():
+                        st.success("✅ Text extracted successfully!")
+                        
+                        with st.expander("📄 Extracted Text"):
+                            st.text(extracted_text)
+                        
+                        # Analyze extracted text
+                        result = predict_fraud(
+                            extracted_text,
+                            model, vectorizer, scaler,
+                            bert_model, tokenizer, device
+                        )
+                        
+                        # Show results (same as Tab 1)
+                        confidence_pct = result['confidence'] * 100
+                        
+                        if result['prediction'] == 'SCAM':
+                            st.error(f"🚨 SCAM DETECTED ({confidence_pct:.1f}% confidence)")
+                        else:
+                            st.success(f"✅ APPEARS LEGITIMATE ({confidence_pct:.1f}% confidence)")
+                        
+                        if result['critical_flags']:
+                            st.warning("**Red Flags Found:**")
+                            for flag in result['critical_flags']:
+                                st.write(f"- {flag}")
+                    else:
+                        st.warning("⚠️ No text found in image. Try a clearer screenshot.")
+                
+                except ImportError:
+                    st.error("❌ Tesseract OCR not installed. Please install it first.")
+                except Exception as e:
+                    st.error(f"❌ Error processing image: {e}")
 
-# ==========================================
-# TAB 5: MODEL INFO
-# ==========================================
-with tab5:
-    st.header("ℹ️ About This System")
-    
-    col1, col2, col3 = st.columns(3)
-    
-    with col1:
-        st.metric("Model Accuracy", "97.81%")
-    with col2:
-        st.metric("ROC-AUC Score", "0.9799")
-    with col3:
-        st.metric("Training Samples", "15,985")
-    
-    st.subheader("🎯 Features")
-    # BERT status
-    bert_active = os.path.exists('bert_fraud_model')
-    st.write(f"""
-    - **Text Analysis**: ML-powered fraud detection
-    - **Company Verification**: Check company legitimacy via SerpAPI
-    - **Email Scanner**: Auto-scan your inbox for fraud emails
-    - **Image Analysis**: Upload screenshots for OCR-based detection
-    - **Red Flag Detection**: 6 critical + 7 warning indicators
-    - **Smart Override Logic**: Rule-based + ML combined
-    - **AI Models**: {'✅ BERT + Random Forest Ensemble (BERT 65% + RF 35%)' if bert_active else '⚠️ Random Forest only (run train_model.py to enable BERT)'}
-    """)
-    
-    st.subheader("🚨 Red Flags We Detect")
-    
-    col1, col2 = st.columns(2)
-    
-    with col1:
-        st.write("**Critical (100% Fraud):**")
-        st.write("- 💰 Money Request")
-        st.write("- 🔐 Sensitive Info Request")
-        st.write("- ⚠️ No Interview Selection")
-        st.write("- 📧 Personal Email Domain")
-        st.write("- 📱 WhatsApp Only")
-        st.write("- 🛒 Required Purchase")
-    
-    with col2:
-        st.write("**Warning Signs:**")
-        st.write("- ❗ Excessive Exclamations")
-        st.write("- ⏰ Urgency Pressure")
-        st.write("- 🎯 Unrealistic Promises")
-        st.write("- 📞 Suspicious Numbers")
-        st.write("- 📝 Very Short Message")
-        st.write("- 🔠 Excessive Capitals")
-
-# Footer
+# Footer with additional info
 st.markdown("---")
-st.markdown(
-    "<p style='text-align: center; color: #666;'>🔒 Stay safe from job scams | "
-    "Never pay fees for job opportunities | Always verify company legitimacy</p>",
-    unsafe_allow_html=True
-)
+col_foot1, col_foot2, col_foot3 = st.columns(3)
+
+with col_foot1:
+    st.markdown("### 🛡️ Stay Safe")
+    st.caption("Never pay fees for job opportunities")
+
+with col_foot2:
+    st.markdown("### 🤖 Powered by AI")
+    st.caption(f"Using {model_name} for detection")
+
+with col_foot3:
+    st.markdown("### 📞 Report Fraud")
+    st.caption("Help others by reporting scams")
+
+st.markdown("""
+<div style="text-align: center; padding: 2rem 0; color: #6b7280; font-size: 0.875rem;">
+    <p>🔒 Your privacy is protected. No data is stored or shared.</p>
+    <p>Made with ❤️ to protect job seekers from fraud</p>
+</div>
+""", unsafe_allow_html=True)

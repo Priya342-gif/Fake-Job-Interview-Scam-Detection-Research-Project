@@ -1,0 +1,3 @@
+BERT Zero-Shot Mode Active
+Using: cross-encoder/nli-deberta-v3-small
+No training required - works immediately!
