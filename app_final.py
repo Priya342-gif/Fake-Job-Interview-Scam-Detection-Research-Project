@@ -16,12 +16,6 @@ import time
 load_dotenv()
 
 try:
-    import torch
-    from transformers import AutoTokenizer, AutoModelForSequenceClassification
-except:
-    torch = None
-
-try:
     import importlib
     import sys
     if 'company_verifier_serpapi' in sys.modules:
@@ -481,23 +475,13 @@ hr { border: none; height: 1px; background: linear-gradient(90deg, transparent, 
 # ============ LOAD MODELS ============
 @st.cache_resource
 def load_model_artifacts():
-    """BERT is the only model now - this is kept for compatibility"""
+    """Model loading - returns None as only comprehensive detection is used"""
     return None, None, None, {}
 
 @st.cache_resource
 def load_bert_model():
     """BERT disabled - using comprehensive detection only"""
     return None, None, None
-
-def get_bert_prediction(text, bert_model, tokenizer, device):
-    try:
-        inputs = tokenizer(text, return_tensors="pt", truncation=True, padding=True, max_length=512).to(device)
-        with torch.no_grad():
-            outputs = bert_model(**inputs)
-            probs = torch.nn.functional.softmax(outputs.logits, dim=1)[0].cpu().numpy()
-        return probs
-    except:
-        return None
 
 def extract_features(text):
     text_lower = text.lower()
@@ -521,62 +505,27 @@ def detect_red_flags(text):
 
 def predict_fraud(text, bert_model=None, tokenizer=None, device=None):
     """
-    Hybrid Fraud Detection:
-    Layer 1: Comprehensive Keyword Analysis (Research-based)
-    Layer 2: BERT Model (ML-based)
-    Layer 3: Combined verdict
+    Fraud Detection using Comprehensive Analysis
+    Returns fraud classification based on research-backed keyword analysis
     """
     if not text or len(text.strip()) < 5:
         return {'prediction': 'UNKNOWN', 'confidence': 0.5, 'probability': [0.5, 0.5],
-                'critical_flags': [], 'warning_flags': [], 'model_used': 'ANALYSIS'}
+                'critical_flags': [], 'warning_flags': [], 'model_used': '🔍 Research-Based Detection'}
     
     try:
-        # LAYER 1: Comprehensive Analysis
+        # Comprehensive Analysis
         comprehensive_result = analyze_message_comprehensively(text)
         
-        # If comprehensive analysis gives clear verdict
-        if comprehensive_result['prediction'] in ['FRAUD', 'LEGITIMATE']:
-            return {
-                'prediction': comprehensive_result['prediction'],
-                'confidence': comprehensive_result['confidence'],
-                'probability': [comprehensive_result['confidence'], 1 - comprehensive_result['confidence']] 
-                             if comprehensive_result['prediction'] == 'LEGITIMATE'
-                             else [1 - comprehensive_result['confidence'], comprehensive_result['confidence']],
-                'critical_flags': [f"🔴 {f['keyword']}" for f in comprehensive_result.get('critical_flags', [])],
-                'warning_flags': [f"🟡 {f['keyword']}" for f in comprehensive_result.get('red_flags', [])],
-                'model_used': '🔍 Research-Based Detection'
-            }
-        
-        # LAYER 2: If BERT available and comprehensive is unsure, use BERT
-        if bert_model is not None and tokenizer is not None:
-            bert_probs = get_bert_prediction(text, bert_model, tokenizer, device)
-            if bert_probs is not None:
-                legit_prob = bert_probs[0]
-                fraud_prob = bert_probs[1]
-                threshold = 0.65
-                
-                prediction = int(fraud_prob >= threshold)
-                probability = np.array([legit_prob, fraud_prob])
-                pred_label = "SCAM" if prediction == 1 else "LEGITIMATE"
-                confidence = fraud_prob if prediction == 1 else legit_prob
-                
-                return {
-                    'prediction': pred_label,
-                    'confidence': confidence,
-                    'probability': probability,
-                    'critical_flags': [f"🔴 {f['keyword']}" for f in comprehensive_result.get('critical_flags', [])],
-                    'warning_flags': [f"🟡 {f['keyword']}" for f in comprehensive_result.get('red_flags', [])],
-                    'model_used': '🤖 BERT + Research'
-                }
-        
-        # Fallback to comprehensive analysis
+        # Return comprehensive analysis result
         return {
-            'prediction': comprehensive_result['prediction'] or 'UNKNOWN',
+            'prediction': comprehensive_result['prediction'],
             'confidence': comprehensive_result['confidence'],
-            'probability': [comprehensive_result['confidence'], 1 - comprehensive_result['confidence']],
+            'probability': [comprehensive_result['confidence'], 1 - comprehensive_result['confidence']] 
+                         if comprehensive_result['prediction'] == 'LEGITIMATE'
+                         else [1 - comprehensive_result['confidence'], comprehensive_result['confidence']],
             'critical_flags': [f"🔴 {f['keyword']}" for f in comprehensive_result.get('critical_flags', [])],
             'warning_flags': [f"🟡 {f['keyword']}" for f in comprehensive_result.get('red_flags', [])],
-            'model_used': '🔍 Research-Based Detection'
+            'model_used': '🔍 Comprehensive Detection v3'
         }
         
     except Exception as e:
@@ -599,11 +548,7 @@ if 'language' not in st.session_state:
 model, vectorizer, scaler, metadata = load_model_artifacts()
 bert_model, tokenizer, device = load_bert_model()
 
-if bert_model is None:
-    st.error("❌ BERT Model files not found! Please check bert_fraud_model_trained directory")
-    st.stop()
-
-model_name = "BERT" if bert_model is not None else "Random Forest"
+model_name = "Comprehensive Detection v3"
 
 # Initialize translation helper first (before any widgets)
 def get_text(key):
@@ -681,7 +626,7 @@ with tab1:
     
     if st.button("🔍 ANALYZE MESSAGE", use_container_width=True):
         if user_text:
-            with st.spinner("🔄 Analyzing with BERT AI..."):
+            with st.spinner("🔄 Analyzing message..."):
                 result = analyze_message_comprehensively(user_text)
             
             if result['prediction'] == "FRAUD":
@@ -694,7 +639,7 @@ with tab1:
                 col1, col2, col3, col4 = st.columns(4)
                 with col1: st.metric("Risk Level", "CRITICAL")
                 with col2: st.metric("Confidence", f"{result['confidence']*100:.1f}%")
-                with col3: st.metric("Model", "BERT v3.0")
+                with col3: st.metric("Model", "Comprehensive Detection v3")
                 with col4: st.metric("Action", "⛔ BLOCK")
             elif result['prediction'] == "LEGITIMATE":
                 st.markdown(f"""
@@ -706,7 +651,7 @@ with tab1:
                 col1, col2, col3, col4 = st.columns(4)
                 with col1: st.metric("Risk Level", "LOW")
                 with col2: st.metric("Confidence", f"{result['confidence']*100:.1f}%")
-                with col3: st.metric("Model", "BERT v3.0")
+                with col3: st.metric("Model", "Comprehensive Detection v3")
                 with col4: st.metric("Action", "✅ REVIEW")
             else:
                 st.markdown(f"""
@@ -718,7 +663,7 @@ with tab1:
                 col1, col2, col3, col4 = st.columns(4)
                 with col1: st.metric("Risk Level", "UNKNOWN")
                 with col2: st.metric("Confidence", f"{result['confidence']*100:.1f}%")
-                with col3: st.metric("Model", "BERT v3.0")
+                with col3: st.metric("Model", "Comprehensive Detection v3")
                 with col4: st.metric("Action", "🔍 VERIFY")
             
             st.markdown(f'<div class="progress-final"><div class="progress-fill-final" style="width: {result["confidence"]*100:.0f}%"></div></div>', unsafe_allow_html=True)
