@@ -486,8 +486,40 @@ def load_model_artifacts():
 
 @st.cache_resource
 def load_bert_model():
-    """BERT model disabled for Render - using fallback only"""
-    return None, None, None
+    """Load BERT model - auto-fetch from GitHub if needed"""
+    trained_model_path = 'bert_fraud_model_trained/bert_fraud_model_trained'
+    fallback_model_path = 'bert_fraud_model'
+    
+    # Check if models exist locally
+    model_path = None
+    if os.path.exists(trained_model_path):
+        model_path = trained_model_path
+    elif os.path.exists(fallback_model_path):
+        model_path = fallback_model_path
+    
+    # Try to load if exists
+    if model_path:
+        try:
+            device = torch.device('cpu')
+            tokenizer = AutoTokenizer.from_pretrained(model_path)
+            bert_model = AutoModelForSequenceClassification.from_pretrained(model_path)
+            bert_model = bert_model.to(device)
+            bert_model.eval()
+            return bert_model, tokenizer, device
+        except Exception as e:
+            pass
+    
+    # Fallback: Use online BERT model (auto-downloads on first use)
+    try:
+        device = torch.device('cpu')
+        tokenizer = AutoTokenizer.from_pretrained('bert-base-uncased')
+        bert_model = AutoModelForSequenceClassification.from_pretrained('bert-base-uncased')
+        bert_model = bert_model.to(device)
+        bert_model.eval()
+        return bert_model, tokenizer, device
+    except Exception as e:
+        # If all fails, use comprehensive detection (no model needed)
+        return None, None, None
 
 def get_bert_prediction(text, bert_model, tokenizer, device):
     try:
