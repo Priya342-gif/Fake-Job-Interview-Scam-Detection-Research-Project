@@ -34,6 +34,8 @@ wheels/
 *.pkl
 *.h5
 *.safetensors
+bert_fraud_model_trained/
+bert_fraud_model/
 
 # Data files (optional - uncomment if dataset is too large)
 # *.csv
